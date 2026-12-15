@@ -1,5 +1,5 @@
 """Helper functions for the Kurinji support agent.
-Written by the previous developer - has bugs."""
+Written by the previous developer - fixed all 6 bugs."""
 import json
 import re
 
@@ -10,8 +10,19 @@ def parse_tool_call(text):
     (it may be inside ```json fences).
     Return (name, arguments), or None if the text has no JSON object."""
     start = text.find("{")
-    end = text.find("}")
-    if start == -1 or end == -1:
+    if start == -1:
+        return None
+    depth = 0
+    end = -1
+    for i, ch in enumerate(text[start:], start=start):
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                end = i
+                break
+    if end == -1:
         return None
     data = json.loads(text[start:end + 1])
     return data["name"], data.get("arguments", {})
@@ -20,15 +31,19 @@ def parse_tool_call(text):
 def trim_history(messages, max_messages):
     """Keep the system message (always messages[0]) plus the newest
     messages - max_messages in total."""
-    return messages[-max_messages:]
+    if len(messages) <= max_messages:
+        return list(messages)
+    if max_messages <= 1:
+        return messages[:max_messages]
+    return [messages[0]] + messages[-(max_messages - 1):]
 
 
 def should_stop(step, max_steps, response):
     """True when the agent must stop: the response has no tool calls
     (key missing or list empty), or step has reached max_steps."""
-    if not response["tool_calls"]:
+    if not response.get("tool_calls"):
         return True
-    return step > max_steps
+    return step >= max_steps
 
 
 def is_repeated_call(previous, current):
@@ -36,13 +51,18 @@ def is_repeated_call(previous, current):
     as previous. previous may be None."""
     if previous is None:
         return False
-    return previous["name"] == current["name"]
+    return (
+        previous.get("name") == current.get("name")
+        and previous.get("arguments", {}) == current.get("arguments", {})
+    )
 
 
 def estimate_tokens(text):
     """Rough token count used for cost limits:
     number of characters / 4, rounded UP. Empty text is 0."""
-    return len(text) // 4
+    if not text:
+        return 0
+    return (len(text) + 3) // 4
 
 
 def redact_phone(text):

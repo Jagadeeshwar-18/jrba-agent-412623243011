@@ -1,0 +1,10 @@
+# Bug Fix Log (`agent_utils.py`)
+
+| # | Function | What goes wrong | Cause in the code | Fix | How I found it |
+|---|---|---|---|---|---|
+| 1 | `parse_tool_call` | Raises `json.JSONDecodeError` on nested JSON tool calls | `end = text.find("}")` stops at the inner `}` of `arguments` instead of the outer `}` | Tracked brace depth from `{` until `depth == 0` to slice the complete JSON object | Tested `parse_tool_call('Action: {"name": "get_order", "arguments": {"order_id": "KTS1004"}}')` in pytest and saw `JSONDecodeError` |
+| 2 | `trim_history` | Drops `messages[0]` (the system prompt) when history exceeds `max_messages` | `return messages[-max_messages:]` slices from the end without preserving index `0` | Return `[messages[0]] + messages[-(max_messages - 1):]` when `len(messages) > max_messages` | Tested a 10-message list with `max_messages=4` and saw `"S"` was missing |
+| 3 | `should_stop` | Raises `KeyError: 'tool_calls'` when the key is absent | `if not response["tool_calls"]:` uses direct indexing instead of `.get()` | Changed to `if not response.get("tool_calls"):` | Tested `should_stop(2, 6, {"content": "Hi"})` and hit `KeyError` |
+| 4 | `should_stop` | Returns `False` when `step == max_steps`, allowing an extra step | `return step > max_steps` uses `>` instead of `>=` | Changed to `return step >= max_steps` | Starter test `test_should_stop_at_max_steps` failed with `step=6, max_steps=6` |
+| 5 | `is_repeated_call` | Falsely flags calls to the same tool with different arguments as loops | `return previous["name"] == current["name"]` ignores `"arguments"` | Compared both `"name"` and `"arguments"` dicts | Tested `KTS1004` followed by `KTS1013` on `get_order` and got `True` instead of `False` |
+| 6 | `estimate_tokens` | Rounds token counts down instead of up (e.g., `"abcde"` returns `1` instead of `2`) | `return len(text) // 4` performs floor division | Changed to `(len(text) + 3) // 4` (and `0` for empty string) | Tested `estimate_tokens("abcde")` and got `1` instead of `2` |
